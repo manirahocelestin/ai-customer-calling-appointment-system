@@ -15,19 +15,20 @@ export interface DataService {
   saveBusiness(value: BusinessSettings): Promise<BusinessSettings>
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  let response: Response
-  try { response = await fetch(`${apiBase}${path}`, { ...init, credentials: 'include', headers: { 'Content-Type': 'application/json', ...init?.headers } }) }
-  catch { throw new Error('The local API is unavailable. Start the FastAPI backend and retry.') }
-  if (response.status === 401) window.dispatchEvent(new Event('callpilot:unauthorized'))
-  if (!response.ok) {
-    const detail = await response.json().catch(() => null)
-    throw new Error(typeof detail?.detail === 'string' ? detail.detail : `Request failed (${response.status}).`)
+export function createApiDataService(fetcher: typeof fetch = fetch, base = apiBase): DataService {
+  async function request<T>(path: string, init?: RequestInit): Promise<T> {
+    let response: Response
+    try { response = await fetcher(`${base}${path}`, { ...init, credentials: 'include', headers: { 'Content-Type': 'application/json', ...init?.headers } }) }
+    catch { throw new Error('The local API is unavailable. Start the FastAPI backend and retry.') }
+    if (response.status === 401) window.dispatchEvent(new Event('callpilot:unauthorized'))
+    if (!response.ok) {
+      const detail = await response.json().catch(() => null)
+      throw new Error(typeof detail?.detail === 'string' ? detail.detail : `Request failed (${response.status}).`)
+    }
+    return response.status === 204 ? undefined as T : response.json() as Promise<T>
   }
-  return response.status === 204 ? undefined as T : response.json() as Promise<T>
-}
 
-const apiDataService: DataService = {
+  return {
   mode: 'api',
   async load(fallback: AppState): Promise<AppState> {
     const [customers, appointments, reminders, calls, assistant, business] = await Promise.all([
@@ -44,7 +45,10 @@ const apiDataService: DataService = {
   createCall: (value: CallHistory) => request<CallHistory>('/api/call-history', { method: 'POST', body: JSON.stringify(value) }),
   saveAssistant: (value: AssistantSettings) => request<AssistantSettings>('/api/assistant-settings', { method: 'PUT', body: JSON.stringify(value) }),
   saveBusiness: (value: BusinessSettings) => request<BusinessSettings>('/api/business-settings', { method: 'PUT', body: JSON.stringify(value) }),
+  }
 }
+
+const apiDataService: DataService = createApiDataService()
 
 const mockDataService: DataService = {
   mode: 'mock',
